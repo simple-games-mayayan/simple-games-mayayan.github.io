@@ -49,18 +49,24 @@ const duration = 15000;
 let score = 0;
 let best = 0;
 let deadline = 0;
-let active = -1;
+const active = new Set();
+const hideTimers = new Map();
 let previous = -1;
 let moveTimer;
 let clock;
 try { best = Number(localStorage.getItem('mogura-best')) || 0; } catch {}
 byId('best').textContent = best;
 
+function hideMole(index) {
+  clearTimeout(hideTimers.get(index));
+  hideTimers.delete(index);
+  active.delete(index);
+  holes[index].className = 'hole';
+  holes[index].setAttribute('aria-label', '穴 ' + (index + 1));
+}
+
 function clearHole() {
-  if (active < 0) return;
-  holes[active].className = 'hole';
-  holes[active].setAttribute('aria-label', '穴 ' + (active + 1));
-  active = -1;
+  for (const index of active) hideMole(index);
 }
 
 function finish() {
@@ -79,20 +85,27 @@ function finish() {
   start.hidden = false;
 }
 
+function reveal(index) {
+  active.add(index);
+  holes[index].classList.add('up');
+  holes[index].setAttribute('aria-label', 'モグラが出ました。穴 ' + (index + 1));
+}
+
 function showMole() {
   if (!deadline) return;
   if (performance.now() >= deadline) return finish();
-  clearHole();
-  let next = Math.floor(Math.random() * (previous < 0 ? 9 : 8));
-  if (previous >= 0 && next >= previous) next++;
-  active = previous = next;
-  holes[next].classList.add('up');
-  holes[next].setAttribute('aria-label', 'モグラが出ました。穴 ' + (next + 1));
-  const elapsed = duration - (deadline - performance.now());
-  moveTimer = setTimeout(() => {
-    clearHole();
-    moveTimer = setTimeout(showMole, 300);
-  }, Math.max(900, 1350 - elapsed / 33));
+  const remaining = deadline - performance.now();
+  const finalRound = remaining <= 4000;
+  if (!finalRound) clearHole();
+  const available = holes
+    .map((_, index) => index)
+    .filter(index => index !== previous && !active.has(index));
+  const next = available[Math.floor(Math.random() * available.length)];
+  previous = next;
+  reveal(next);
+  const visibleTime = Math.max(900, 1350 - (duration - remaining) / 33);
+  hideTimers.set(next, setTimeout(() => hideMole(next), visibleTime));
+  moveTimer = setTimeout(showMole, finalRound ? 480 : visibleTime + 300);
 }
 
 for (let index = 0; index < 9; index++) {
@@ -102,11 +115,12 @@ for (let index = 0; index < 9; index++) {
   hole.setAttribute('aria-label', '穴 ' + (index + 1));
   hole.innerHTML = '<span class="mole" aria-hidden="true"><span class="face"><span class="eye"></span><span class="eye"></span></span></span>';
   hole.addEventListener('click', () => {
-    if (!deadline || active !== index || !hole.classList.contains('up')) return;
+    if (!deadline || !active.has(index) || !hole.classList.contains('up')) return;
     if (performance.now() >= deadline) return finish();
     byId('score').textContent = ++score;
     hole.className = 'hole hit';
     hole.setAttribute('aria-label', 'たたきました。穴 ' + (index + 1));
+    if (deadline - performance.now() <= 4000) return;
     clearTimeout(moveTimer);
     moveTimer = setTimeout(showMole, 400);
   });
@@ -121,9 +135,15 @@ start.addEventListener('click', () => {
   byId('time').textContent = '15秒';
   start.hidden = true;
   deadline = performance.now() + duration;
+  let finalRound = false;
   clock = setInterval(() => {
     const remaining = deadline - performance.now();
     if (remaining <= 0) return finish();
+    if (!finalRound && remaining <= 4000) {
+      finalRound = true;
+      clearTimeout(moveTimer);
+      showMole();
+    }
     byId('time').textContent = Math.ceil(remaining / 1000) + '秒';
   }, 100);
   showMole();

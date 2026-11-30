@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ラッキーおみくじ</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 24px; background: #f7eee2; color: #472a27; font-family: system-ui, sans-serif; }
+main { width: min(100%, 420px); text-align: center; }
+h1 { font: bold clamp(1.7rem, 7vw, 2.4rem)/1.3 serif; }
+article { background: #fffdf7; border: 1px solid #c8927d; border-top: 7px solid #a63c36; border-radius: 12px; padding: 26px 14px; min-height: 185px; display: grid; align-content: center; box-shadow: 0 10px 30px #532c1812; }
+h2 { color: #a33230; font: bold clamp(2rem, 12vw, 3.7rem)/1.2 serif; margin: 0; }
+#message { font-size: clamp(1.25rem, 5vw, 1.5rem); margin: 14px 0 0; line-height: 1.6; }
+button { margin-top: 22px; width: 100%; min-height: 64px; background: #a33230; color: white; border: 0; border-radius: 10px; font: bold 1.125rem system-ui; cursor: pointer; }
+button:hover { background: #842523; }
+button:focus-visible { outline: 3px solid #472a27; outline-offset: 4px; }
+</style>
+<main>
+  <h1>ラッキーおみくじ</h1>
+  <article aria-live="polite" aria-atomic="true">
+    <h2 id="fortune">おみくじ</h2>
+    <p id="message">今日の運勢を引いてみよう★</p>
+  </article>
+  <button id="draw" type="button">おみくじを引く</button>
+</main>
+<script>
+const fortunes = [
+  { name: '大吉', messages: [
+    'おめでとう！いいことあるよ！',
+    '今日はとってもラッキーday！',
+    '今日一日、いい気分で過ごせるよ！',
+  ] },
+  { name: '大大吉', messages: [
+    'やったね！今日はツイてる！',
+    '直感が冴えまくる一日になるよ！',
+    'あなたの元にすてきな幸運が訪れるよ！',
+  ] },
+  { name: '超大吉', messages: [
+    '今日はいいことが重なるよ！',
+    'びっくりするほどいいことがあるよ！',
+    'ラッキーでハッピーな一日になるよ！',
+  ] },
+];
+
+function pick(items) {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+const fortune = document.querySelector('#fortune');
+const message = document.querySelector('#message');
+const button = document.querySelector('#draw');
+
+const outcomes = fortunes.flatMap(({ name, messages }) =>
+  messages.map(message => ({ name, message }))
+);
+let previousResult;
+
+button.addEventListener('click', () => {
+  const result = pick(outcomes.filter(outcome => outcome !== previousResult));
+  previousResult = result;
+  fortune.textContent = result.name;
+  message.textContent = result.message;
+  button.textContent = 'もう一回引く';
+});
+</script>
+</html>

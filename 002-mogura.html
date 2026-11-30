@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モグラたたき</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f8efd8;color:#32271e;font:700 16px system-ui,sans-serif;padding:20px}
+main{width:min(100%,500px);text-align:center}
+h1{font-size:clamp(32px,8vw,56px);margin:0;letter-spacing:.06em}
+p{margin:9px 0 18px}
+.stats{display:flex;justify-content:space-around;background:#fff9ec;border-radius:18px;padding:12px 4px;margin-bottom:12px}
+strong{display:block;font-size:24px}
+#board{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;background:#cbd795;padding:14px;border-radius:24px}
+button{font:inherit;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #18587a;outline-offset:3px}
+.hole{position:relative;aspect-ratio:1;border:0;border-radius:16px;background:#dae5ab;overflow:hidden}
+.hole::before{content:'';position:absolute;inset:58% 10% 16%;border-radius:50%;background:#564031;border-bottom:5px solid #92754c}
+.mole{position:absolute;left:23%;width:54%;height:58%;bottom:26%;border-radius:52% 52% 30% 30%;background:#87573e;display:grid;place-items:center;transform:translateY(45%) scale(.6);opacity:0;transition:transform .13s,opacity .1s}
+.up .mole,.hit .mole{opacity:1;transform:none}
+.hit .mole{background:#b47354;transform:scale(.8)}
+.face{width:64%;height:43%;border-radius:50%;background:#eac399;position:relative;margin-top:20%}
+.eye{position:absolute;top:-15%;width:13%;aspect-ratio:1;border-radius:50%;background:#291b17}
+.eye:first-child{left:22%}
+.eye:last-child{right:22%}
+.face::after{content:'';position:absolute;inset:36% 35% 32%;border-radius:50%;background:#432720}
+.playfield{position:relative}
+#board{transition:opacity .18s ease}
+.playfield:has(#start:not([hidden])) #board{opacity:.42}
+#start[hidden]{display:none}
+#start{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:94%;margin:0;box-shadow:0 4px 14px #32271e55;font-size:clamp(28px,7vw,40px);border:0;border-radius:100px;background:#365b35;color:white;padding:12px 30px;min-height:108px}
+#start:disabled{opacity:.6;cursor:default}
+@media(prefers-reduced-motion:reduce){.mole{transition:none}}
+</style>
+<main>
+<h1>モグラたたき</h1>
+<div class="stats"><span>残り時間<strong id="time">15秒</strong></span><span>スコア<strong id="score">0</strong></span><span>自己ベスト<strong id="best">0</strong></span></div>
+<div class="playfield">
+<div id="board" aria-label="モグラの穴"></div>
+<button id="start">スタート</button>
+</div>
+
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const start = byId('start');
+const holes = [];
+const duration = 15000;
+let score = 0;
+let best = 0;
+let deadline = 0;
+let active = -1;
+let previous = -1;
+let moveTimer;
+let clock;
+try { best = Number(localStorage.getItem('mogura-best')) || 0; } catch {}
+byId('best').textContent = best;
+
+function clearHole() {
+  if (active < 0) return;
+  holes[active].className = 'hole';
+  holes[active].setAttribute('aria-label', '穴 ' + (active + 1));
+  active = -1;
+}
+
+function finish() {
+  deadline = 0;
+  clearTimeout(moveTimer);
+  clearInterval(clock);
+  clearHole();
+  byId('time').textContent = '0秒';
+  const record = score > best;
+  if (record) {
+    best = score;
+    byId('best').textContent = best;
+    try { localStorage.setItem('mogura-best', best); } catch {}
+  }
+  start.textContent = 'もう一度遊ぶ';
+  start.hidden = false;
+}
+
+function showMole() {
+  if (!deadline) return;
+  if (performance.now() >= deadline) return finish();
+  clearHole();
+  let next = Math.floor(Math.random() * (previous < 0 ? 9 : 8));
+  if (previous >= 0 && next >= previous) next++;
+  active = previous = next;
+  holes[next].classList.add('up');
+  holes[next].setAttribute('aria-label', 'モグラが出ました。穴 ' + (next + 1));
+  const elapsed = duration - (deadline - performance.now());
+  moveTimer = setTimeout(() => {
+    clearHole();
+    moveTimer = setTimeout(showMole, 300);
+  }, Math.max(900, 1350 - elapsed / 33));
+}
+
+for (let index = 0; index < 9; index++) {
+  const hole = document.createElement('button');
+  hole.type = 'button';
+  hole.className = 'hole';
+  hole.setAttribute('aria-label', '穴 ' + (index + 1));
+  hole.innerHTML = '<span class="mole" aria-hidden="true"><span class="face"><span class="eye"></span><span class="eye"></span></span></span>';
+  hole.addEventListener('click', () => {
+    if (!deadline || active !== index || !hole.classList.contains('up')) return;
+    if (performance.now() >= deadline) return finish();
+    byId('score').textContent = ++score;
+    hole.className = 'hole hit';
+    hole.setAttribute('aria-label', 'たたきました。穴 ' + (index + 1));
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(showMole, 400);
+  });
+  holes.push(hole);
+  byId('board').append(hole);
+}
+
+start.addEventListener('click', () => {
+  score = 0;
+  previous = -1;
+  byId('score').textContent = '0';
+  byId('time').textContent = '15秒';
+  start.hidden = true;
+  deadline = performance.now() + duration;
+  clock = setInterval(() => {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return finish();
+    byId('time').textContent = Math.ceil(remaining / 1000) + '秒';
+  }, 100);
+  showMole();
+});
+</script>
+</html>

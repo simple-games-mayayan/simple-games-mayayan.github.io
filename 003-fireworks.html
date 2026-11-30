@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>花火打ち上げゲーム</title>
+<style>
+*{box-sizing:border-box}body{margin:0;height:100dvh;overflow:hidden;background:linear-gradient(#06091b,#141d40 72%,#35294a);color:#fff3dc;font-family:system-ui,sans-serif}canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}header{position:absolute;top:clamp(18px,5vh,48px);width:100%;text-align:center;padding:0 12px}h1{font-family:serif;font-size:clamp(24px,5vw,44px);letter-spacing:.12em;margin:0}p{font-size:14px;color:#e1d8e7;margin:.7em 0}.row{position:absolute;inset:auto 0 max(14px,env(safe-area-inset-bottom)) ;display:flex;justify-content:center;gap:clamp(0px,1vw,12px);align-items:end}button{--color:#ff9caa;display:grid;justify-items:center;gap:10px;border:0;background:none;color:var(--color);font:inherit;cursor:pointer;padding:8px;min-width:0}button:nth-child(2){--color:#88e6ff}button:nth-child(3){--color:#ffdc91}button:focus-visible{outline:2px solid currentColor;border-radius:10px}i{position:relative;width:clamp(76px,15vw,145px);height:clamp(68px,14vh,132px);background:linear-gradient(90deg,#20233c,var(--color) 48%,#343552);border-radius:0 0 8px 8px;border-bottom:5px solid #151628;transition:transform .12s}i:before{content:"";position:absolute;inset:-12px -2px auto;height:26px;border:3px solid var(--color);border-radius:50%;background:#0c1021}button:active i{transform:translateY(5px)}#status{min-height:1.4em;color:#fff3dc}
+#hint{position:absolute;top:50%;left:0;width:100%;transform:translateY(-50%);text-align:center;margin:0;padding:0 12px;font-size:clamp(24px,5.5vw,42px);line-height:1.45;font-weight:700;white-space:pre-line;pointer-events:none}</style>
+<canvas aria-hidden="true"></canvas>
+<p id="hint"></p>
+<div class="row">
+<button aria-label="紅の筒"><i aria-hidden="true"></i></button>
+<button aria-label="青の筒"><i aria-hidden="true"></i></button>
+<button aria-label="金の筒"><i aria-hidden="true"></i></button>
+</div>
+<script>
+const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
+const backdrop=document.createElement('canvas');
+canvas.before(backdrop);
+const sky=backdrop.getContext('2d');
+const hint=document.querySelector('#hint');
+const touch=matchMedia('(pointer: coarse)');
+function updateHint(){
+  hint.textContent='下の筒を'+(touch.matches?'タップ':'クリック')+'！\n花火が上がるよ！';
+}
+touch.addEventListener('change',updateHint);
+updateHint();
+const sprites=new Map();
+function sparkSprite(hue){
+  if(sprites.has(hue))return sprites.get(hue);
+  const sprite=document.createElement('canvas');
+  sprite.width=sprite.height=14;
+  const pen=sprite.getContext('2d');
+  const glow=pen.createRadialGradient(7,7,0,7,7,7);
+  glow.addColorStop(0,'hsl('+hue+' 100% 78% / .7)');
+  glow.addColorStop(1,'hsl('+hue+' 100% 55% / 0)');
+  pen.fillStyle=glow;pen.fillRect(0,0,14,14);
+  pen.fillStyle='hsl('+hue+' 100% 88%)';
+  pen.beginPath();pen.arc(7,7,1.6,0,Math.PI*2);pen.fill();
+  sprites.set(hue,sprite);
+  return sprite;
+}
+const buttons=[...document.querySelectorAll('button')];
+const colors=[[345,330,310],[198,222,172],[48,38,27]], turns=[0,0,0];
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const stars=Array.from({length:90},()=>[Math.random(),Math.random(),Math.random()]);
+let w,h, rockets=[], sparks=[];
+const tau=Math.PI*2;
+function resize(){
+  w=canvas.clientWidth;h=canvas.clientHeight;
+  const scale=Math.min(devicePixelRatio,1.25);
+  canvas.width=w*scale;canvas.height=h*scale;ctx.setTransform(scale,0,0,scale,0,0);
+  backdrop.width=canvas.width;backdrop.height=canvas.height;
+  sky.setTransform(scale,0,0,scale,0,0);
+  for(const [x,y,s] of stars){
+    sky.fillStyle='rgba(224,232,255,'+(.16+s*.52)+')';
+    sky.fillRect(x*w,y*h*.8,1+s,1+s);
+  }
+
+}
+addEventListener('resize',resize);resize();
+buttons.forEach((button,tube)=>button.addEventListener('click',()=>{
+  hint.hidden=true;
+  const pattern=turns[tube]++%3, mouth=button.firstElementChild.getBoundingClientRect();
+  const x=mouth.left+mouth.width/2, y=mouth.top;
+  const targetX=Math.max(w*.46,Math.min(w*.54,w*(.5+(tube-1)*.11+(Math.random()-.5)*.07)));
+  const targetY=h*(.40+Math.random()*.05);
+  const rocket={x,y,targetX,targetY,tube,pattern,hue:colors[tube][pattern],age:0};
+  if(reduced.matches) burst(rocket);
+  else {if(rockets.length>=24) rockets.shift();rockets.push(rocket);}
+  if(!pending){previous=performance.now();pending=requestAnimationFrame(frame);}
+}));
+function burst(r){
+  const kind=r.tube*3+r.pattern;
+  const size=Math.min(w*.46,h*.42);
+  const centerX=r.targetX;
+  const palettes=[
+    [345,345,345], [320,350,48], [285,330,10],
+    [204,204,204], [220,275,188], [172,198,62],
+    [46,24,8], [43,43,43], [38,54,198]
+  ];
+  const layers=[
+    [[1,0,0],[.77,.06,1],[.51,.17,0],[.25,.29,2]],
+    [[1,.13,0],[.81,.09,1],[.57,.04,2],[.31,0,1]],
+    [[1,.05,0],[.91,.09,1],[.62,.16,0],[.33,.25,2]],
+    [[1,0,0],[.84,.12,1],[.65,.22,0],[.35,.33,2]],
+    [[1,.20,0],[.73,.13,1],[.52,.07,2],[.26,0,1]],
+    [[1,0,0],[.83,.07,1],[.65,.18,0],[.39,.29,2]],
+    [[1,0,0],[.86,.08,1],[.70,.17,0],[.42,.29,2]],
+    [[1,0,0],[.85,.06,1],[.62,.13,0],[.32,.21,2]],
+    [[1,.05,0],[.80,.10,1],[.56,.24,2],[.28,.40,1]]
+  ];
+  const quick = kind === 0 || kind === 4 || kind === 6;
+  for(const [radius,delay,color] of layers[kind]){
+    const count=Math.round(42+radius*62);
+    for(let j=0;j<count;j++){
+      const angle=(j+Math.random()*.6)/count*tau;
+      const petal=kind===2?1-.11*Math.pow(Math.sin(angle*6),2):1;
+      const reach=size*radius*petal*(.95+Math.random()*.05);
+      const fall=(kind===7?.70:kind===5?.34:.14)*size;
+      sparks.push({
+        x:centerX,y:r.targetY,dx:Math.cos(angle)*reach,dy:Math.sin(angle)*reach,
+        fall,age:reduced.matches||quick?0:-delay*1.45,life:(kind===7?7.4:3.0)+Math.random()*.75, quick, willow:kind===7,
+        hue:palettes[kind][color],sprite:sparkSprite(palettes[kind][color]),
+        shimmer:kind===8||kind===6, phase:Math.random()*tau
+      });
+    }
+  }
+  if(sparks.length>1800) sparks.splice(0,sparks.length-1800);
+}
+let previous=0,pending=0;
+function frame(now){
+  if(now-previous<30){pending=requestAnimationFrame(frame);return;}
+  const dt=Math.min((now-previous)/1000,.10);previous=now;
+  ctx.clearRect(0,0,w,h);
+  rockets=rockets.filter(r=>{
+    r.age+=dt;const t=Math.min(r.age/.68,1);
+    const x=r.x+(r.targetX-r.x)*t,y=r.y+(r.targetY-r.y)*t;
+    ctx.strokeStyle='hsla('+r.hue+',100%,75%,.72)';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+19);ctx.stroke();
+    if(t===1){burst(r);return false;}return true;
+  });
+  sparks=sparks.filter(s=>{
+    s.age+=dt;if(s.age<0)return true;const t=s.age/s.life;if(t>=1)return false;
+    const spread=reduced.matches?1:1-Math.exp(-(s.quick?16:s.willow?8:4.5)*t);
+    const fall=reduced.matches?0:s.fall*(s.willow?1.35:1)*t*t;
+    const x=s.x+s.dx*spread,y=s.y+s.dy*spread+fall;
+    const flicker=s.shimmer&&!reduced.matches?.72+.28*Math.sin(s.age*29+s.phase):1;
+    ctx.globalAlpha=(1-t)*flicker;
+    ctx.drawImage(s.sprite,x-7,y-7);
+    ctx.globalAlpha=1;
+    if(!reduced.matches && (s.willow || s.phase<3)){
+      ctx.strokeStyle='hsla('+s.hue+',100%,66%,'+(.5*(1-t))+')';ctx.lineWidth=1.4;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-s.dx*.20*(1-t),y-s.dy*.20*(1-t)-fall*(s.willow?.48:.15));ctx.stroke();
+    }
+    return true;
+  });
+  pending=rockets.length||sparks.length?requestAnimationFrame(frame):0;
+}
+</script>
+</html>

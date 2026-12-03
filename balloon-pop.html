@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>風船割りゲーム</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#e9f6fb;color:#173854}
+main{position:relative;isolation:isolate;width:100%;height:100svh;min-height:280px;overflow:hidden;background:linear-gradient(165deg,#65b7e8,#bde8f7 62%,#fff4e2)}
+.cloud{position:absolute;border-radius:50%;width:clamp(180px,32vw,540px);height:17%;background:#fff9;filter:blur(16px);pointer-events:none}
+.cloud.one{top:26%;left:-10%;transform:rotate(-10deg)}
+.cloud.two{top:49%;right:-8%;transform:rotate(-9deg)}
+.cloud.three{bottom:-8%;left:13%;width:65%}
+.hud{position:absolute;z-index:2;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:none;white-space:nowrap}
+.hud span{border-radius:100px;padding:7px 14px;background:#fffffff0;font-size:clamp(14px,4vw,19px);font-weight:750;font-variant-numeric:tabular-nums}
+.rush #remaining{background:#ffe5c2;color:#8b3e1b}
+#field{position:absolute;inset:0;overflow:hidden}
+.balloon{position:absolute;top:0;left:0;width:var(--width);height:calc(var(--width)*1.17);border:0;border-radius:48% 48% 49% 49% / 43% 43% 57% 57%;background:radial-gradient(ellipse at 29% 22%,#fff9 0%,#fff3 18%,transparent 43%),linear-gradient(135deg,var(--light),var(--dark));box-shadow:inset -5px -7px 14px #14103334;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.balloon::before{content:"";position:absolute;top:98%;left:50%;transform:translateX(-50%);width:13%;height:9%;background:var(--dark);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.balloon::after{content:"";position:absolute;top:106%;left:48%;width:15%;height:40%;border-left:1px solid #49608097;border-radius:48%;transform:rotate(-8deg);pointer-events:none}
+.balloon:focus-visible,#start:focus-visible{outline:3px solid #0d5279;outline-offset:3px}
+.piece{position:absolute;width:9px;height:6px;border-radius:70% 30%;background:var(--color);pointer-events:none;animation:pop .34s ease-out both}
+@keyframes pop{from{transform:translate(-50%,-50%) scale(1.2)}to{transform:translate(var(--dx),var(--dy)) rotate(100deg) scale(.2);opacity:0}}
+#overlay{position:absolute;z-index:3;top:50%;left:50%;width:min(88%,390px);transform:translate(-50%,-50%);padding:28px 20px;text-align:center;background:#fffffff2;border-radius:27px;box-shadow:0 12px 45px #1e537122}
+[hidden]{display:none}
+h1{margin:0 0 12px;font-size:clamp(26px,6vw,38px);line-height:1.18}
+#message{margin:0 0 24px;font-size:clamp(24px,7vw,34px);font-weight:750;line-height:1.35;white-space:nowrap}
+#start{border:0;border-radius:50px;min-width:min(100%,270px);min-height:84px;padding:16px 12px;background:#185d86;color:#fff;font:750 clamp(24px,7vw,30px) system-ui;cursor:pointer;touch-action:manipulation}
+.touch-hint{display:none}
+@media(pointer:coarse){.desktop-hint{display:none}.touch-hint{display:inline}}
+@media(prefers-reduced-motion:reduce){.piece{display:none}}
+</style>
+</head>
+<body>
+<main id="game">
+<div class="cloud one" aria-hidden="true"></div><div class="cloud two" aria-hidden="true"></div><div class="cloud three" aria-hidden="true"></div>
+<div class="hud"><span id="remaining">残り 15秒</span><span id="score">0個</span></div>
+<div id="field" role="group" aria-label="風船"></div>
+<section id="overlay">
+<h1 id="heading" hidden></h1>
+<p id="message"><span class="desktop-hint">クリックして<br>風船を割ろう！</span><span class="touch-hint">タップして<br>風船を割ろう！</span></p>
+<button id="start" type="button">スタート</button>
+</section>
+</main>
+<script>
+const game = document.querySelector('#game');
+const field = document.querySelector('#field');
+const overlay = document.querySelector('#overlay');
+const heading = document.querySelector('#heading');
+const message = document.querySelector('#message');
+const start = document.querySelector('#start');
+const remaining = document.querySelector('#remaining');
+const score = document.querySelector('#score');
+const colors = [
+  ['#ff888d','#d32d3b','赤'],
+  ['#ffbd74','#ed6d24','オレンジ'],
+  ['#fff397','#e7ba25','黄色'],
+  ['#8bdfa5','#259050','緑'],
+  ['#8caaff','#294fc7','青'],
+  ['#ffabd1','#e5539c','ピンク'],
+  ['#cda8ff','#8554c7','紫'],
+  ['#dbef87','#82b532','黄緑'],
+  ['#a5eeff','#3faacb','水色']
+];
+const balloons = new Set();
+let endTime = 0;
+let nextSpawn = 0;
+let lastLane = -1;
+let lastColor = -1;
+let count = 0;
+let shownSeconds = 15;
+
+function place(balloon, now){
+  const {node,born,lane,speed,size,phase} = balloon;
+  const elapsed = (now-born)/1000;
+  const width = field.clientWidth;
+  const height = field.clientHeight;
+  const widthPx = Math.min(size,Math.max(82,width*.33));
+  const edge = widthPx/2+5;
+  const sway = Math.sin(elapsed*2.1+phase)*Math.min(13,width*.028);
+  const center = Math.max(edge,Math.min(width-edge,edge+(width-2*edge)*lane/4+sway));
+  const y = height+3-elapsed*(height+widthPx*1.65)/speed;
+  if(y < -widthPx*1.65){
+    node.remove();
+    balloons.delete(balloon);
+    return;
+  }
+  node.style.setProperty('--width',widthPx+'px');
+  node.style.transform = 'translate3d('+(center-widthPx/2)+'px,'+y+'px,0)';
+}
+
+function spawn(now, progress = 0, initialLane){
+  const lane = initialLane ?? (lastLane+1+Math.floor(Math.random()*4))%5;
+  lastLane = lane;
+  const choices = lastColor < 0 ? colors.length : colors.length-1;
+  const pick = Math.floor(Math.random()*choices);
+  lastColor = lastColor >= 0 && pick >= lastColor ? pick+1 : pick;
+  const [light,dark,label] = colors[lastColor];
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'balloon';
+  node.style.setProperty('--light',light);
+  node.style.setProperty('--dark',dark);
+  node.setAttribute('aria-label',label+'の風船を割る');
+  const speed = 5.6+Math.random()*.8;
+  const balloon = {node,born:now-progress*speed*1000,lane,speed,size:112+Math.random()*38,phase:Math.random()*6};
+  node.addEventListener('click',()=>pop(balloon,dark));
+  balloons.add(balloon);
+  field.append(node);
+  place(balloon,now);
+}
+
+function pop(balloon,color){
+  if(!endTime || performance.now()>=endTime || !balloons.delete(balloon)) return;
+  const bounds = balloon.node.getBoundingClientRect();
+  const fieldBounds = field.getBoundingClientRect();
+  const keyboard = balloon.node.matches(':focus-visible');
+  balloon.node.remove();
+  if(keyboard) balloons.values().next().value?.node.focus({preventScroll:true});
+  score.textContent = ++count+'個';
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for(let index=0;index<8;index++){
+    const angle = index*Math.PI/4;
+    const distance = 23+Math.random()*25;
+    const piece = document.createElement('i');
+    piece.className = 'piece';
+    piece.setAttribute('aria-hidden','true');
+    piece.style.left = bounds.left-fieldBounds.left+bounds.width/2+'px';
+    piece.style.top = bounds.top-fieldBounds.top+bounds.height/2+'px';
+    piece.style.setProperty('--dx',Math.cos(angle)*distance+'px');
+    piece.style.setProperty('--dy',Math.sin(angle)*distance+'px');
+    piece.style.setProperty('--color',color);
+    piece.addEventListener('animationend',()=>piece.remove(),{once:true});
+    field.append(piece);
+  }
+}
+
+function tick(now){
+  const left = endTime-now;
+  if(left<=0){
+    endTime = 0;
+    field.replaceChildren();
+    balloons.clear();
+    remaining.textContent = '残り 0秒';
+    game.classList.remove('rush');
+    heading.textContent = count+'個割れました！';
+    heading.hidden = false;
+    message.hidden = true;
+    start.textContent = 'もう一度遊ぶ';
+    overlay.hidden = false;
+    start.focus({preventScroll:true});
+    return;
+  }
+  const seconds = Math.ceil(left/1000);
+  if(seconds!==shownSeconds){
+    shownSeconds = seconds;
+    remaining.textContent = '残り '+seconds+'秒';
+  }
+  if(left<=5000 && !game.classList.contains('rush')){
+    game.classList.add('rush');
+    nextSpawn = now;
+  }
+  if(now>=nextSpawn){
+    spawn(now);
+    nextSpawn = now+(left<=5000?400:500);
+  }
+  for(const balloon of balloons) place(balloon,now);
+  requestAnimationFrame(tick);
+}
+
+start.addEventListener('click',()=>{
+  if(endTime) return;
+  count = 0;
+  lastLane = -1;
+  lastColor = -1;
+  shownSeconds = 15;
+  score.textContent = '0個';
+  remaining.textContent = '残り 15秒';
+  overlay.hidden = true;
+  nextSpawn = performance.now();
+  endTime = nextSpawn+15000;
+  spawn(nextSpawn,.26,0);
+  spawn(nextSpawn,.55,1);
+  spawn(nextSpawn,.32,2);
+  spawn(nextSpawn,.58,3);
+  spawn(nextSpawn,.28,4);
+  requestAnimationFrame(tick);
+});
+</script>
+</body>
+</html>
